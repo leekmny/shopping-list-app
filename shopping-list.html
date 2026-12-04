@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f3e9">
+  <title>쇼핑 리스트</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', system-ui, sans-serif;
+      color: #202c25;
+      background: #f6f3e9;
+      --surface: #fffdf7;
+      --line: #d9dbcd;
+      --green: #274e3d;
+      --muted: #546257;
+    }
+
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { width: min(100% - 36px, 680px); margin: clamp(34px, 8vw, 92px) auto; }
+    header { border-top: 4px solid var(--green); padding-top: 22px; }
+    h1 { margin: 0 0 25px; font-size: clamp(2rem, 6vw, 3.1rem); letter-spacing: -.075em; }
+    h2 { margin: 0; font-size: 1.12rem; letter-spacing: -.027em; }
+    button, input { font: inherit; }
+    button { cursor: pointer; }
+    :focus-visible { outline: 3px solid #3f705b; outline-offset: 3px; }
+    [hidden] { display: none !important; }
+
+    .summary { display: grid; grid-template-columns: repeat(3, 1fr); margin: 0 0 21px; border: 1px solid var(--line); border-radius: 13px; overflow: hidden; }
+    .summary div { padding: 14px 18px; background: #eeeee3; }
+    .summary div + div { border-left: 1px solid var(--line); }
+    .summary div:last-child { background: #e1ebdf; }
+    .summary dt { color: var(--muted); font-size: .85rem; }
+    .summary dd { margin: 3px 0 0; font-size: 1.55rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .panel { padding: 22px 24px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; }
+    form label { display: block; margin-bottom: 8px; font-weight: 650; }
+    .entry { display: flex; gap: 8px; }
+    #item-name { flex: 1; min-width: 0; border: 1px solid #89998b; border-radius: 8px; padding: 11px 12px; background: #fff; color: inherit; }
+    #item-name::placeholder { color: #6c766d; }
+    .add { min-width: 67px; border: 0; border-radius: 8px; padding: 0 15px; background: var(--green); color: #fff; font-weight: 700; }
+    .add:hover { background: #1b3d2e; }
+    .add:active { transform: translateY(1px); }
+    .list-heading { margin-top: 25px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+    #items { list-style: none; margin: 0; padding: 0; }
+    #items li { display: flex; align-items: center; gap: 12px; min-height: 60px; border-bottom: 1px solid var(--line); }
+    #items li:last-child { border-bottom: 0; }
+    .item-label { display: flex; align-items: center; gap: 11px; padding: 10px 0; flex: 1; min-width: 0; cursor: pointer; }
+    .item-label input { width: 20px; height: 20px; margin: 0; flex: 0 0 auto; accent-color: var(--green); cursor: pointer; }
+    .item-name { overflow-wrap: anywhere; }
+    .item-label input:checked + .item-name { text-decoration: line-through; color: var(--muted); }
+    .delete { min-width: 44px; min-height: 44px; padding: 6px; border: 0; border-radius: 7px; background: transparent; color: #86463c; font-size: .875rem; }
+    .delete:hover { background: #f9ece7; }
+    #empty { color: var(--muted); padding: 20px 0; margin: 0; }
+    #notice { color: #86463c; margin: 8px 0 0; font-size: .875rem; }
+
+    @media (max-width: 480px) {
+      .summary div { padding: 12px; }
+      .panel { padding: 17px 15px 8px; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header><h1>쇼핑 리스트</h1></header>
+    <dl class="summary" aria-label="구매 현황" aria-live="polite">
+      <div><dt>전체</dt><dd id="total">0</dd></div>
+      <div><dt>완료</dt><dd id="done">0</dd></div>
+      <div><dt>남음</dt><dd id="remaining">0</dd></div>
+    </dl>
+
+    <section class="panel" aria-labelledby="list-heading">
+      <form>
+        <label for="item-name">품목 이름</label>
+        <div class="entry">
+          <input id="item-name" placeholder="예: 사과" maxlength="100" autocomplete="off" required>
+          <button class="add" type="submit">추가</button>
+        </div>
+        <p id="notice" role="status" hidden></p>
+      </form>
+
+      <div class="list-heading"><h2 id="list-heading">구매할 품목</h2></div>
+      <p id="empty">아직 추가한 품목이 없습니다.</p>
+      <ul id="items" aria-labelledby="list-heading" hidden></ul>
+    </section>
+  </main>
+  <script>
+    const storageKey = 'chapter16.shopping-list.v1';
+    const form = document.querySelector('form');
+    const input = document.querySelector('#item-name');
+    const list = document.querySelector('#items');
+    const empty = document.querySelector('#empty');
+    const notice = document.querySelector('#notice');
+
+    function showNotice(message) {
+      notice.textContent = message;
+      notice.hidden = false;
+    }
+
+    function load() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(storageKey) ?? '[]');
+        if (Array.isArray(saved)) {
+          return saved.filter((item) => typeof item?.name === 'string' && typeof item.done === 'boolean');
+        }
+      } catch {
+        showNotice('저장된 목록을 읽을 수 없습니다.');
+      }
+      return [];
+    }
+
+    const items = load();
+
+    function save() {
+      try {
+        localStorage.setItem(storageKey, JSON.stringify(items));
+      } catch {
+        showNotice('이 브라우저에서 목록을 저장할 수 없습니다.');
+      }
+      updateSummary();
+    }
+
+    function updateSummary() {
+      const done = items.filter((item) => item.done).length;
+      document.querySelector('#total').textContent = items.length;
+      document.querySelector('#done').textContent = done;
+      document.querySelector('#remaining').textContent = items.length - done;
+      empty.hidden = items.length > 0;
+      list.hidden = items.length === 0;
+    }
+
+    function appendItem(item) {
+      const row = document.createElement('li');
+      const label = document.createElement('label');
+      label.className = 'item-label';
+      const checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.checked = item.done;
+      checkbox.setAttribute('aria-label', `${item.name} 구매 완료`);
+      checkbox.addEventListener('change', () => {
+        item.done = checkbox.checked;
+        save();
+      });
+
+      const name = document.createElement('span');
+      name.className = 'item-name';
+      name.textContent = item.name;
+      label.append(checkbox, name);
+
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'delete';
+      remove.textContent = '삭제';
+      remove.setAttribute('aria-label', `${item.name} 삭제`);
+      remove.addEventListener('click', () => {
+        const next = row.nextElementSibling ?? row.previousElementSibling;
+        items.splice(items.indexOf(item), 1);
+        row.remove();
+        save();
+        (next?.querySelector('button') ?? input).focus();
+      });
+      row.append(label, remove);
+      list.append(row);
+    }
+
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const name = input.value.trim();
+      if (!name) {
+        input.value = '';
+        input.reportValidity();
+        return;
+      }
+      const item = { name, done: false };
+      items.push(item);
+      appendItem(item);
+      save();
+      form.reset();
+      input.focus();
+    });
+
+    items.forEach(appendItem);
+    updateSummary();
+  </script>
+</body>
+</html>
